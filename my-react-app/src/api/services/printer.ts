@@ -280,15 +280,130 @@ Total Items : ${c.items.reduce((s: number, i: any) => s + i.qty, 0)}
 
 
 
+// export const printKOT = async (
+//   printerName: string | null,
+//   content: any,
+//    ipAddress: string,
+//    KotConfiguration:any,
+//   isThermal?: boolean,
+  
+  
+// ) => {
+//   try {
+//     console.log("========== PRINT START ==========");
+// console.log( KotConfiguration)
+// console.log(content.outletCode)
+
+
+// const outletConfig = KotConfiguration?.find(
+//   (item: any) =>
+//     Number(item.oltCode) === Number(content.outletCode)
+// );
+
+// // Default print count is 1
+// const printCount =
+//   outletConfig?.kotRequired != null
+//     ? Math.max(1, Number(outletConfig.kotRequired) || 1)
+//     : 1;
+
+// console.log("Outlet Config:", outletConfig);
+// console.log("Print Count:", printCount);
+//     console.log("User Agent:", navigator.userAgent);
+
+//     console.log(
+//       "Current WS Status:",
+//       JSPM.JSPrintManager.websocket_status
+//     );
+
+//     if (
+//       JSPM.JSPrintManager.websocket_status !==
+//       JSPM.WSStatus.Open
+//     ) {
+//       console.error("❌ WebSocket is NOT OPEN");
+//       throw new Error("JSPrintManager is not running");
+//     }
+
+//     console.log("✅ WebSocket Connected");
+
+//     const cpj = new JSPM.ClientPrintJob();
+
+//     console.log("✅ ClientPrintJob Created");
+
+// cpj.clientPrinter = await getClientPrinter(printerName,ipAddress);
+
+//     const data = isThermal
+//       ? formatThermal(content)
+//       : formatHTML(content);
+
+//     console.log("Data Length:", data.length);
+
+//     if (isThermal) {
+//       console.log("Thermal Mode");
+
+//       cpj.printerCommands = data;
+
+//       console.log("✅ ESC/POS Commands Assigned");
+//     } else {
+//       console.log("HTML Mode");
+
+//       cpj.files.push(
+//         new JSPM.PrintFile(
+//           data,
+//           JSPM.FileSourceType.Text,
+//           "receipt.htm",
+//           1
+//         )
+//       );
+
+//       console.log("✅ HTML File Added");
+//     }
+
+//     console.log("Calling sendToClient()...");
+
+//     try {
+//       await cpj.sendToClient();
+
+//       console.log("✅ sendToClient SUCCESS");
+//     } catch (e: any) {
+//       console.error("❌ sendToClient FAILED", e);
+//       throw e;
+//     }
+
+//     console.log("✅ Print Completed Successfully");
+
+//     return {
+//       success: true,
+//       printer: printerName ?? "Default Printer",
+//     };
+//   } catch (err: any) {
+//     console.error("========== PRINT ERROR ==========");
+//     console.error("Message:", err?.message || "Unknown Error");
+//     console.error("Stack:", err?.stack || "No Stack");
+//     console.error("Full Error Object:", err);
+
+//     return {
+//       success: false,
+//       printer: printerName,
+//       message: err?.message || "Printing failed",
+//     };
+//   }
+// };
+
+
+
+
 export const printKOT = async (
   printerName: string | null,
   content: any,
-   ipAddress: string,
+  ipAddress: string,
+  KotConfiguration: any,
   isThermal?: boolean,
-  
 ) => {
   try {
     console.log("========== PRINT START ==========");
+
+    console.log("KotConfiguration:", KotConfiguration);
+    console.log("Outlet Code:", content.outletCode);
 
     console.log("User Agent:", navigator.userAgent);
 
@@ -298,65 +413,82 @@ export const printKOT = async (
     );
 
     if (
-      JSPM.JSPrintManager.websocket_status !==
-      JSPM.WSStatus.Open
+      JSPM.JSPrintManager.websocket_status !== JSPM.WSStatus.Open
     ) {
-      console.error("❌ WebSocket is NOT OPEN");
       throw new Error("JSPrintManager is not running");
     }
 
     console.log("✅ WebSocket Connected");
 
-    const cpj = new JSPM.ClientPrintJob();
+    // Find matching outlet configuration
+    const outletConfig = KotConfiguration?.find(
+      (item: any) =>
+        Number(item.oltCode) === Number(content.outletCode)
+    );
 
-    console.log("✅ ClientPrintJob Created");
+    console.log("Matched Outlet Config:", outletConfig);
 
-cpj.clientPrinter = await getClientPrinter(printerName,ipAddress);
+    // Default print count = 1
+    const printCount =
+      outletConfig?.kotRequired != null
+        ? Math.max(1, Number(outletConfig.kotRequired) || 1)
+        : 1;
 
+    console.log("Total Print Count:", printCount);
+
+    // Prepare print data
     const data = isThermal
       ? formatThermal(content)
       : formatHTML(content);
 
     console.log("Data Length:", data.length);
 
-    if (isThermal) {
-      console.log("Thermal Mode");
+    // Print according to kotRequired
+    for (let i = 0; i < printCount; i++) {
 
-      cpj.printerCommands = data;
+      console.log(`========== PRINT ${i + 1}/${printCount} ==========`);
 
-      console.log("✅ ESC/POS Commands Assigned");
-    } else {
-      console.log("HTML Mode");
+      const cpj = new JSPM.ClientPrintJob();
 
-      cpj.files.push(
-        new JSPM.PrintFile(
-          data,
-          JSPM.FileSourceType.Text,
-          "receipt.htm",
-          1
-        )
+      console.log("ClientPrintJob Created");
+
+      cpj.clientPrinter = await getClientPrinter(
+        printerName,
+        ipAddress
       );
 
-      console.log("✅ HTML File Added");
-    }
+      if (isThermal) {
+        console.log("Thermal Mode");
 
-    console.log("Calling sendToClient()...");
+        cpj.printerCommands = data;
+      } else {
+        console.log("HTML Mode");
 
-    try {
+        cpj.files.push(
+          new JSPM.PrintFile(
+            data,
+            JSPM.FileSourceType.Text,
+            "receipt.htm",
+            1
+          )
+        );
+      }
+
+      console.log("Calling sendToClient()...");
+
       await cpj.sendToClient();
 
-      console.log("✅ sendToClient SUCCESS");
-    } catch (e: any) {
-      console.error("❌ sendToClient FAILED", e);
-      throw e;
+      console.log(`✅ Print ${i + 1} Completed Successfully`);
     }
 
-    console.log("✅ Print Completed Successfully");
+    console.log("✅ All Prints Completed Successfully");
 
     return {
       success: true,
       printer: printerName ?? "Default Printer",
+      printCount,
     };
+
   } catch (err: any) {
     console.error("========== PRINT ERROR ==========");
     console.error("Message:", err?.message || "Unknown Error");
@@ -370,6 +502,8 @@ cpj.clientPrinter = await getClientPrinter(printerName,ipAddress);
     };
   }
 };
+
+
 export const printBill = async (
   billData: any,
   billNo: any,

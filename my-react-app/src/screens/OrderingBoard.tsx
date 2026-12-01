@@ -17,6 +17,7 @@ import {
   getDiscountModeMaster,
   getItemGroupList,
   getItemWiseAddOnDetailsList,
+  getKotConfiguration,
   getKOTSplitBillDetails,
   getNCKOT,
   getOldCart,
@@ -45,7 +46,12 @@ import PaymentModalForFastFood from "../components/PaymentModalForFastFood";
 import PaymentModal from "../components/PaymentModal";
 import { useAppContext } from "../context/AppContext";
 import AlertPopup from "../components/AlertPopup";
-import { newprintBill, printBill, printKOT, printSplitBill } from "../api/services/printer";
+import {
+  newprintBill,
+  printBill,
+  printKOT,
+  printSplitBill,
+} from "../api/services/printer";
 import SplitBillModal from "./SplitBillModal";
 
 /* ---------------- TYPES ---------------- */
@@ -75,44 +81,63 @@ function OrderingBoard() {
   const [addonItems, setAddonItems] = useState<any[]>([]);
 
   const [selectedFood, setSelectedFood] = useState<any>(null);
-const [printerSettings, setPrinterSettings] = useState<{
-  wayofPrinting: string;
-  printingStatus: boolean;
-  branch_code: string;
-}>({
-  wayofPrinting: "Online",
-  printingStatus: false, // Default: printing allowed
-  branch_code: "",
-});
+  const [printerSettings, setPrinterSettings] = useState<{
+    wayofPrinting: string;
+    printingStatus: boolean;
+    branch_code: string;
+  }>({
+    wayofPrinting: "Online",
+    printingStatus: false, // Default: printing allowed
+    branch_code: "",
+  });
+  const [KotConfigs, setKotConfigs] = useState([]);
 
-const fetchPrinterType = async () => {
-  try {
-    const branchCode =
-      appData?.user?.branch_code ||
-      localStorage.getItem("branch") ||
-      "";
+  const fetchKotConfiguration = async () => {
+    try {
+      const branchCode = appData?.user?.branch_code;
 
-    if (!branchCode) {
-      console.warn("Branch code not found. Default printing enabled.");
-      return;
+      if (!branchCode) return;
+
+      const res = await getKotConfiguration(branchCode);
+
+      if (res?.success) {
+        setKotConfigs(res.data || []);
+        console.log(res.data, "kotconfigdata");
+      }
+    } catch (err) {
+      console.error(err);
     }
+  };
 
-    const res = await getPrinterType(branchCode);
+  const fetchPrinterType = async () => {
+    try {
+      const branchCode =
+        appData?.user?.branch_code || localStorage.getItem("branch") || "";
 
-    console.log("Printer Type Response:", res);
+      if (!branchCode) {
+        console.warn("Branch code not found. Default printing enabled.");
+        return;
+      }
 
-    if (res?.success && res?.data) {
-      setPrinterSettings(res.data);
-    } else {
-      console.warn("Printer settings not found. Default printing enabled.");
+      const res = await getPrinterType(branchCode);
+
+      console.log("Printer Type Response:", res);
+
+      if (res?.success && res?.data) {
+        setPrinterSettings(res.data);
+      } else {
+        console.warn("Printer settings not found. Default printing enabled.");
+      }
+    } catch (error) {
+      console.error(
+        "Failed to fetch printer settings. Default printing enabled:",
+        error,
+      );
     }
-  } catch (error) {
-    console.error("Failed to fetch printer settings. Default printing enabled:", error);
-  }
-};
+  };
   const [selectedAddons, setSelectedAddons] = useState<any[]>([]);
-const [openSplitBill, setOpenSplitBill] = useState(false);
-const [splitBillData, setSplitBillData] = useState<any[]>([]);
+  const [openSplitBill, setOpenSplitBill] = useState(false);
+  const [splitBillData, setSplitBillData] = useState<any[]>([]);
   const [billGenerationSettings, setBillGenerationSettings] = useState({
     billingType: "",
     subBillingType: "",
@@ -230,14 +255,13 @@ const [splitBillData, setSplitBillData] = useState<any[]>([]);
   const [pastItems, setPastItems] = useState<CartItem[]>([]);
   const [selectedSubTable, setSelectedSubTable] = useState<string>("");
   const selectedSubTableData = subTables.find(
-  (item: any) =>
-    item.subTable?.trim().toUpperCase() ===
-    selectedSubTable?.trim().toUpperCase()
-);
+    (item: any) =>
+      item.subTable?.trim().toUpperCase() ===
+      selectedSubTable?.trim().toUpperCase(),
+  );
 
-const showBillButton =
-  selectedSubTableData?.tableStatus === "Occupied" &&
-  !hasNewCartItem;
+  const showBillButton =
+    selectedSubTableData?.tableStatus === "Occupied" && !hasNewCartItem;
   const [kot, setKot] = useState<Bill[]>([]);
   const [activeBillId, setActiveBillId] = useState<number | null>(null);
   const [openSessionModal, setOpenSessionModal] = useState(false);
@@ -389,7 +413,8 @@ const showBillButton =
     void fetchBillGenerationSettings();
     void fetchRoomServiceList();
     void fetchOpenDayDetails();
-      void fetchPrinterType();
+    void fetchPrinterType();
+    void fetchKotConfiguration();
   }, []);
 
   const fetchSubTables = async () => {
@@ -942,7 +967,6 @@ const showBillButton =
   };
 
   const handleKOT = async () => {
-   
     if (dayDetails?.openDayResponse?.success === false) {
       setAlertMsg(
         dayDetails?.openDayResponse?.message ||
@@ -1040,7 +1064,6 @@ const showBillButton =
         isUpdate: 0,
       },
     };
- debugger
     try {
       const res = await createOrder(payload);
       console.log("KOT Created:", res);
@@ -1062,6 +1085,7 @@ const showBillButton =
           printerItemMap[printer.printerName || "default"] = matchedItems;
         }
       });
+      const outlet = localStorage.getItem("activeOltCode") || "";
 
       const generateContent = (items: any[]) => ({
         title: isNC ? "NC KOT" : "KOT",
@@ -1071,15 +1095,14 @@ const showBillButton =
         ncDepName: res.ncDepName || "",
         waiter: session.waiterName,
         pax: session.pax,
+        outletCode: outlet,
         items: items.map((item: any) => ({
           qty: item.origQty,
           name: item.food,
           instructions: item.comment ? item.comment.split(",") : [],
         })),
       });
-      if (!IsDirectBill &&printerSettings?.printingStatus === false) {
-     
-
+      if (!IsDirectBill && printerSettings?.printingStatus === false) {
         // No printer mapping -> print all items to first configured printer
         if (Object.keys(printerItemMap).length === 0) {
           const defaultPrinter = printers[0];
@@ -1088,6 +1111,7 @@ const showBillButton =
             defaultPrinter?.printerName || null,
             generateContent(foodItems),
             defaultPrinter?.ipAddress || "",
+            KotConfigs,
             true,
           );
 
@@ -1116,6 +1140,7 @@ const showBillButton =
               printerName,
               content,
               printer.ipAddress || "",
+              KotConfigs,
               true,
             );
 
@@ -1130,7 +1155,10 @@ const showBillButton =
 
       /* ---------- FAST FOOD BILL PRINT ---------- */
 
-      if (tableData.fastFood === true && printerSettings?.printingStatus === false) {
+      if (
+        tableData.fastFood === true &&
+        printerSettings?.printingStatus === false
+      ) {
         const defaultPrinter = res.printers?.[0];
 
         const printRes = await printBill(
@@ -1146,22 +1174,26 @@ const showBillButton =
       setSession(null);
       setSelectedNcCode(null);
       setNcRemarks("");
-     if (directbill) {
-  if (printerSettings?.printingStatus === false) {
-    const defaultPrinter = res.printers?.[0];
+      if (directbill) {
+        if (printerSettings?.printingStatus === false) {
+          const defaultPrinter = res.printers?.[0];
 
-    await newprintBill(res, _companyInfo, defaultPrinter?.ipAddress || "");
-  }
+          await newprintBill(
+            res,
+            _companyInfo,
+            defaultPrinter?.ipAddress || "",
+          );
+        }
 
-  setKotLoading(false);
-  setOpenUnsettledPayment(true);
+        setKotLoading(false);
+        setOpenUnsettledPayment(true);
 
-  if (isNC) {
-    navigate("/NewOrder");
-  }
+        if (isNC) {
+          navigate("/NewOrder");
+        }
 
-  handleUnsettledSubTable(res?.fnBillResponse);
-}
+        handleUnsettledSubTable(res?.fnBillResponse);
+      }
       console.log("inside the kot isNC", isNC);
 
       if (tableData.fastFood === undefined && !directbill) {
@@ -1295,96 +1327,97 @@ const showBillButton =
 
       const selttelbill = await settleBill(payload2);
       console.log("selttelbill", selttelbill);
-if(printerSettings?.printingStatus === false){
-  
-      /* 🔥 PRINT KOT */
-      const printers = res.printers || [];
-      const foodItems = res.food || [];
+      if (printerSettings?.printingStatus === false) {
+        /* 🔥 PRINT KOT */
+        const printers = res.printers || [];
+        const foodItems = res.food || [];
 
-      const printerItemMap: Record<string, any[]> = {};
+        const printerItemMap: Record<string, any[]> = {};
 
-      printers.forEach((printer: any) => {
-        const categoryIds = printer.categoryIds ?? [];
+        printers.forEach((printer: any) => {
+          const categoryIds = printer.categoryIds ?? [];
 
-        const matchedItems = foodItems.filter((item: any) =>
-          categoryIds.includes(Number(item.category)),
-        );
-
-        if (matchedItems.length > 0) {
-          printerItemMap[printer.printerName || "default"] = matchedItems;
-        }
-      });
-      const generateContent = (items: any[]) => ({
-        title: isNC ? "CANCEL NC KOT" : "CANCEL KOT",
-        kotId: res.kotId || res.kotID || res.kotNo || "",
-        table: tableData.tableNumber,
-        subTable: selectedSubTable || "A",
-        waiter: session.waiterName,
-        pax: session.pax,
-        items: items.map((item: any) => ({
-          qty: item.origQty || item.qty || 0,
-          name: item.food,
-          instructions: item.comment ? [item.comment] : [],
-        })),
-      });
-
-     
-      let hasError = false;
-      // If no printer is configured, print everything to the default printer
-      if (Object.keys(printerItemMap).length === 0) {
-        const defaultPrinter = printers[0];
-
-        const result = await printKOT(
-          defaultPrinter?.printerName || null,
-          generateContent(foodItems),
-          defaultPrinter?.ipAddress || "",
-          true,
-        );
-
-        if (!result.success) {
-          toast.error(
-            `❌ ${defaultPrinter?.printerName ?? "Default Printer"}: ${result.message}`,
-          );
-        }
-      } else {
-        for (const rawPrinterName in printerItemMap) {
-          const printerItems = printerItemMap[rawPrinterName];
-
-          const content = generateContent(printerItems);
-
-          const printerName = rawPrinterName?.trim() || null;
-
-          const printer = printers.find(
-            (p: any) => p.printerName === rawPrinterName,
+          const matchedItems = foodItems.filter((item: any) =>
+            categoryIds.includes(Number(item.category)),
           );
 
-          // const isThermal = thermalKeywords.some((keyword) =>
-          //   (printerName || "").toLowerCase().includes(keyword),
-          // );
+          if (matchedItems.length > 0) {
+            printerItemMap[printer.printerName || "default"] = matchedItems;
+          }
+        });
+        const outlet = localStorage.getItem("activeOltCode") || "";
+        const generateContent = (items: any[]) => ({
+          title: isNC ? "CANCEL NC KOT" : "CANCEL KOT",
+          kotId: res.kotId || res.kotID || res.kotNo || "",
+          table: tableData.tableNumber,
+          subTable: selectedSubTable || "A",
+          waiter: session.waiterName,
+          pax: session.pax,
+          outletCode: outlet,
+          items: items.map((item: any) => ({
+            qty: item.origQty || item.qty || 0,
+            name: item.food,
+            instructions: item.comment ? [item.comment] : [],
+          })),
+        });
+
+        let hasError = false;
+        // If no printer is configured, print everything to the default printer
+        if (Object.keys(printerItemMap).length === 0) {
+          const defaultPrinter = printers[0];
 
           const result = await printKOT(
-            printerName,
-            content,
-            printer?.ipAddress || "",
+            defaultPrinter?.printerName || null,
+            generateContent(foodItems),
+            defaultPrinter?.ipAddress || "",
+            KotConfigs,
             true,
           );
 
           if (!result.success) {
             toast.error(
-              `❌ ${printerName ?? "Default Printer"}: ${result.message}`,
+              `❌ ${defaultPrinter?.printerName ?? "Default Printer"}: ${result.message}`,
             );
           }
-        }
-      }
-      if (hasError) {
-        toast.error("Some printers failed ❌");
-      } else {
-        toast.success("Items voided & printed successfully ✅");
-      }
-      setCart([]);
-      setOpenPayment(false);
+        } else {
+          for (const rawPrinterName in printerItemMap) {
+            const printerItems = printerItemMap[rawPrinterName];
 
-}
+            const content = generateContent(printerItems);
+
+            const printerName = rawPrinterName?.trim() || null;
+
+            const printer = printers.find(
+              (p: any) => p.printerName === rawPrinterName,
+            );
+
+            // const isThermal = thermalKeywords.some((keyword) =>
+            //   (printerName || "").toLowerCase().includes(keyword),
+            // );
+
+            const result = await printKOT(
+              printerName,
+              content,
+              printer?.ipAddress || "",
+              KotConfigs,
+              true,
+            );
+
+            if (!result.success) {
+              toast.error(
+                `❌ ${printerName ?? "Default Printer"}: ${result.message}`,
+              );
+            }
+          }
+        }
+        if (hasError) {
+          toast.error("Some printers failed ❌");
+        } else {
+          toast.success("Items voided & printed successfully ✅");
+        }
+        setCart([]);
+        setOpenPayment(false);
+      }
       toast.success("FastFood Bill Printed ✅");
     } catch (err) {
       console.error(err);
@@ -1475,109 +1508,109 @@ if(printerSettings?.printingStatus === false){
       const res = await createOrder(payload);
 
       /* ---------------- PRINT SAME AS KOT ---------------- */
-if(printerSettings?.printingStatus === false){
-  
-      const printers = res.printers || [];
-      const foodItems = res.food || [];
+      if (printerSettings?.printingStatus === false) {
+        const printers = res.printers || [];
+        const foodItems = res.food || [];
 
-      const printerItemMap: Record<string, any[]> = {};
+        const printerItemMap: Record<string, any[]> = {};
 
-      printers.forEach((printer: any) => {
-        const categoryIds = printer.categoryIds ?? [];
+        printers.forEach((printer: any) => {
+          const categoryIds = printer.categoryIds ?? [];
 
-        const matchedItems = foodItems.filter((item: any) =>
-          categoryIds.includes(Number(item.category)),
-        );
-
-        if (matchedItems.length > 0) {
-          printerItemMap[printer.printerName || "default"] = matchedItems;
-        }
-      });
-    
-      const generateContent = (items: any[]) => ({
-        title: isNC ? "CANCEL NC KOT" : "CANCEL KOT",
-        kotId: res.kotId || res.kotID || res.kotNo || "",
-        table: tableData.tableNumber,
-        subTable: selectedSubTable || "A",
-        waiter: session.waiterName,
-        pax: session.pax,
-        items: items.map((item: any) => ({
-          qty: item.origQty || item.qty || 0,
-          name: item.food,
-          instructions: item.comment ? item.comment.split(",") : [],
-        })),
-      });
-
-      const thermalKeywords = [
-        "pos",
-        "thermal",
-        "epson tm",
-        "tm-",
-        "xp-",
-        "tsp",
-        "58mm",
-        "80mm",
-        "receipt",
-        "usb printer",
-        "rp",
-        "gp",
-      ];
-
-      // No category mapping -> print everything to first configured printer
-      if (Object.keys(printerItemMap).length === 0) {
-        const defaultPrinter = printers[0];
-
-        const result = await printKOT(
-          defaultPrinter?.printerName || null,
-          generateContent(foodItems),
-          defaultPrinter?.ipAddress || "",
-          true,
-        );
-
-        if (!result.success) {
-          toast.error(
-            `❌ ${defaultPrinter?.printerName ?? "Default Printer"}: ${result.message}`,
+          const matchedItems = foodItems.filter((item: any) =>
+            categoryIds.includes(Number(item.category)),
           );
-        }
-      } else {
-        for (const printer of printers) {
-          const key = printer.printerName?.trim() || "default";
 
-          const printerItems = printerItemMap[key];
+          if (matchedItems.length > 0) {
+            printerItemMap[printer.printerName || "default"] = matchedItems;
+          }
+        });
+        const outlet = localStorage.getItem("activeOltCode") || "";
+        const generateContent = (items: any[]) => ({
+          title: isNC ? "CANCEL NC KOT" : "CANCEL KOT",
+          kotId: res.kotId || res.kotID || res.kotNo || "",
+          table: tableData.tableNumber,
+          subTable: selectedSubTable || "A",
+          waiter: session.waiterName,
+          pax: session.pax,
+          outletCode: outlet,
+          items: items.map((item: any) => ({
+            qty: item.origQty || item.qty || 0,
+            name: item.food,
+            instructions: item.comment ? item.comment.split(",") : [],
+          })),
+        });
 
-          if (!printerItems) continue;
+        const thermalKeywords = [
+          "pos",
+          "thermal",
+          "epson tm",
+          "tm-",
+          "xp-",
+          "tsp",
+          "58mm",
+          "80mm",
+          "receipt",
+          "usb printer",
+          "rp",
+          "gp",
+        ];
 
-          const content = generateContent(printerItems);
-
-          const printerName = printer.printerName?.trim() || null;
-
-          const isThermal = thermalKeywords.some((keyword) =>
-            (printerName || "").toLowerCase().includes(keyword),
-          );
+        // No category mapping -> print everything to first configured printer
+        if (Object.keys(printerItemMap).length === 0) {
+          const defaultPrinter = printers[0];
 
           const result = await printKOT(
-            printerName,
-            content,
-            printer.ipAddress || "",
-            isThermal,
+            defaultPrinter?.printerName || null,
+            generateContent(foodItems),
+            defaultPrinter?.ipAddress || "",
+            KotConfigs,
+            true,
           );
 
           if (!result.success) {
             toast.error(
-              `❌ ${printerName ?? "Default Printer"}: ${result.message}`,
+              `❌ ${defaultPrinter?.printerName ?? "Default Printer"}: ${result.message}`,
             );
+          }
+        } else {
+          for (const printer of printers) {
+            const key = printer.printerName?.trim() || "default";
+
+            const printerItems = printerItemMap[key];
+
+            if (!printerItems) continue;
+
+            const content = generateContent(printerItems);
+
+            const printerName = printer.printerName?.trim() || null;
+
+            const isThermal = thermalKeywords.some((keyword) =>
+              (printerName || "").toLowerCase().includes(keyword),
+            );
+
+            const result = await printKOT(
+              printerName,
+              content,
+              printer.ipAddress || "",
+              KotConfigs,
+              isThermal,
+            );
+
+            if (!result.success) {
+              toast.error(
+                `❌ ${printerName ?? "Default Printer"}: ${result.message}`,
+              );
+            }
           }
         }
       }
-}
 
       toast.success("Items voided & printed successfully ✅");
       setSelectedVoidItems([]);
       if (tableData.fastFood === undefined) {
         navigate("/NewOrder");
       }
-
-    
     } catch (err) {
       console.error("Void failed:", err);
       toast.error("Void failed ❌");
@@ -1721,17 +1754,17 @@ if(printerSettings?.printingStatus === false){
       const res = await postBill(billData);
       console.log("Bill Posted:", res);
       // ✅ PRINT BILL
-      if(printerSettings?.printingStatus === false){
-      const printRes = await printBill(
-        billData,
-        res,
-        _companyInfo,
-        res.ipAddress || "", // <-- pass IP from postBill response
-      );
+      if (printerSettings?.printingStatus === false) {
+        const printRes = await printBill(
+          billData,
+          res,
+          _companyInfo,
+          res.ipAddress || "", // <-- pass IP from postBill response
+        );
 
-      if (!printRes?.success) {
-        throw new Error(printRes?.message || "Print failed");
-      }
+        if (!printRes?.success) {
+          throw new Error(printRes?.message || "Print failed");
+        }
       }
       toast.success("Bill Printed Successfully ✅");
 
@@ -1926,244 +1959,240 @@ if(printerSettings?.printingStatus === false){
       toast.error("Conversion failed ❌");
     }
   };
-const handleSplitBillConfirm = async (payload: any) => {
-  try {
-    setKotLoading(true);
+  const handleSplitBillConfirm = async (payload: any) => {
+    try {
+      setKotLoading(true);
 
-    const branch = localStorage.getItem("branch") || "";
-    const outlet = Number(localStorage.getItem("activeOltCode") || 0);
+      const branch = localStorage.getItem("branch") || "";
+      const outlet = Number(localStorage.getItem("activeOltCode") || 0);
 
-    const originalKot = oldCartData?.[0] || {};
-    const now = new Date().toISOString();
+      const originalKot = oldCartData?.[0] || {};
+      const now = new Date().toISOString();
 
-  const apiPayload = payload.bills.map((bill: any, billIndex: number) => {
-  const subTableLetter = String.fromCharCode(65 + billIndex);
+      const apiPayload = payload.bills.map((bill: any, billIndex: number) => {
+        const subTableLetter = String.fromCharCode(65 + billIndex);
 
-  const items = bill.items.map((item: any) => {
-    const source = item.sourceDetails?.[0] || {};
+        const items = bill.items.map((item: any) => {
+          const source = item.sourceDetails?.[0] || {};
 
-    return {
-      kotId: Number(source.kotId || originalKot.kotId || 0),
-      id: Number(item.itemCode),
-      food: item.itemName,
-      code: String(item.itemCode),
-      price: Number(item.rate || 0),
-      qty: Number(item.quantity || 0),
-      comment: source.comment || "",
-      category: Number(source.catCode || 0),
-      grpCode: Number(source.grpcode || 0),
-      origQty: Number(item.quantity || 0),
-      itemDiscountAllowed: source.itemDiscountAllowed ?? true,
-    };
-  });
+          return {
+            kotId: Number(source.kotId || originalKot.kotId || 0),
+            id: Number(item.itemCode),
+            food: item.itemName,
+            code: String(item.itemCode),
+            price: Number(item.rate || 0),
+            qty: Number(item.quantity || 0),
+            comment: source.comment || "",
+            category: Number(source.catCode || 0),
+            grpCode: Number(source.grpcode || 0),
+            origQty: Number(item.quantity || 0),
+            itemDiscountAllowed: source.itemDiscountAllowed ?? true,
+          };
+        });
 
-  const subtotal = Number(bill.total || 0);
+        const subtotal = Number(bill.total || 0);
 
-  const cgst = Number((subtotal * 2.5 / 100).toFixed(2));
-  const sgst = Number((subtotal * 2.5 / 100).toFixed(2));
+        const cgst = Number(((subtotal * 2.5) / 100).toFixed(2));
+        const sgst = Number(((subtotal * 2.5) / 100).toFixed(2));
 
-  return {
-    afterBill: false,
-    billType: "SPLIT",
-    billCount: payload.billCount,
-    noofCount: bill.billNo,
+        return {
+          afterBill: false,
+          billType: "SPLIT",
+          billCount: payload.billCount,
+          noofCount: bill.billNo,
 
-    kotId: Number(originalKot.kotId || 0),
-    kotNo: Number(originalKot.kotId || 0),
+          kotId: Number(originalKot.kotId || 0),
+          kotNo: Number(originalKot.kotId || 0),
 
-    ksmId: 0,
-    ksmBillNo: "",
+          ksmId: 0,
+          ksmBillNo: "",
 
-    settledDate: now,
-    kotTblNo: payload.tableNumber || "",
-    oltCode: outlet,
-    branch_Code: branch,
+          settledDate: now,
+          kotTblNo: payload.tableNumber || "",
+          oltCode: outlet,
+          branch_Code: branch,
 
-    billAmount: subtotal,
-    billTaxAmt: cgst + sgst,
-    billDiscount: 0,
+          billAmount: subtotal,
+          billTaxAmt: cgst + sgst,
+          billDiscount: 0,
 
-    grpCode: 0,
-    reason: "Split Bill",
+          grpCode: 0,
+          reason: "Split Bill",
 
-    cart: {
-      userCode: Number(appData?.user?.userCode || 0),
-      table: payload.tableNumber || "",
+          cart: {
+            userCode: Number(appData?.user?.userCode || 0),
+            table: payload.tableNumber || "",
 
-      // ⭐ Dynamic subtable
-      subTable: subTableLetter,
+            // ⭐ Dynamic subtable
+            subTable: subTableLetter,
 
-      outlet,
-      outletName: activeOltName || "",
-      waiter: Number(session?.waiterCode || 0),
-      waiterName: session?.waiterName || "",
-      pax: Number(session?.pax || 0),
+            outlet,
+            outletName: activeOltName || "",
+            waiter: Number(session?.waiterCode || 0),
+            waiterName: session?.waiterName || "",
+            pax: Number(session?.pax || 0),
 
-      food: items,
+            food: items,
 
-      total: subtotal,
-      totQty: Number(bill.totalQty || 0),
+            total: subtotal,
+            totQty: Number(bill.totalQty || 0),
 
-      branch,
-      type: "K",
-      ncCode: 0,
-      ncRemarks: "",
+            branch,
+            type: "K",
+            ncCode: 0,
+            ncRemarks: "",
 
-      discount: 0,
-      discountIn: "amt",
-      discountType: "",
-      discountRemarks: "",
-      discountGroups: [""],
+            discount: 0,
+            discountIn: "amt",
+            discountType: "",
+            discountRemarks: "",
+            discountGroups: [""],
 
-      vRemarks: "",
-      mode: "ADD",
-      subBillType: "",
-      plan: tableData?.planId || "",
-      guestName: tableData?.guestName || "",
-      guestCode: tableData?.guestCode || "",
-      checkInNo: tableData?.checkinNo || "",
-      kotMobileNo: "",
-      kotMinTimer: 0,
-      taxType: taxSettings?.taxType || "normaltax",
+            vRemarks: "",
+            mode: "ADD",
+            subBillType: "",
+            plan: tableData?.planId || "",
+            guestName: tableData?.guestName || "",
+            guestCode: tableData?.guestCode || "",
+            checkInNo: tableData?.checkinNo || "",
+            kotMobileNo: "",
+            kotMinTimer: 0,
+            taxType: taxSettings?.taxType || "normaltax",
 
-      homeDelivary: {
-        guestCode: 0,
-        titleGn1: 0,
-        guestName: "",
-        dob: now,
-        address: "",
-        city: "",
-        phone: "",
-        email: "",
-        remarks: "",
-        lastModify: now,
-        discount: 0,
-        branch_code: branch,
-        isUpdate: 0,
-      },
-    },
+            homeDelivary: {
+              guestCode: 0,
+              titleGn1: 0,
+              guestName: "",
+              dob: now,
+              address: "",
+              city: "",
+              phone: "",
+              email: "",
+              remarks: "",
+              lastModify: now,
+              discount: 0,
+              branch_code: branch,
+              isUpdate: 0,
+            },
+          },
+        };
+      });
+
+      console.log("SAVE SPLIT BILL API PAYLOAD:", apiPayload);
+
+      // Get unique KOT IDs
+      const kotIds = [
+        ...new Set(
+          oldCartData
+            .map((order: any) => Number(order.kotId))
+            .filter((id: number) => id > 0),
+        ),
+      ];
+
+      // Convert IDs to comma-separated string
+      const multiKots = kotIds.join(",");
+
+      // true if multiple KOTs, false if only one
+      const isMultiKOT = kotIds.length > 1;
+
+      console.log("KOT IDs:", multiKots);
+      console.log("Is Multi KOT:", isMultiKOT);
+
+      const response = await saveSplitBillDetails(
+        apiPayload,
+        multiKots,
+        isMultiKOT,
+      );
+
+      // PRINT ALL SPLIT BILLS
+      const splitBills = response?.data || [];
+
+      if (!Array.isArray(splitBills) || splitBills.length === 0) {
+        throw new Error("No split bill details returned for printing");
+      }
+
+      const printerIp = splitBills[0]?.printers?.[0]?.ipAddress || "";
+
+      if (printerSettings?.printingStatus === false) {
+        const printResult = await printSplitBill(
+          splitBills,
+          _companyInfo,
+          printerIp,
+        );
+
+        console.log("SPLIT BILL PRINT RESULT:", printResult);
+
+        if (!printResult.success) {
+          toast.error(printResult.message || "Split bill printing failed");
+        } else {
+          toast.success("All split bills printed successfully!");
+        }
+      }
+
+      toast.success("Split Bills Saved Successfully");
+      navigate("/NewOrder");
+      setOpenSplitBill(false);
+    } catch (error: any) {
+      console.error("Split Bill Save Error:", error);
+
+      toast.error(
+        error?.response?.data?.message ||
+          error?.message ||
+          "Failed to save split bills",
+      );
+    } finally {
+      setKotLoading(false);
+    }
   };
-});
+  const handleSplitBill = async () => {
+    try {
+      if (!oldCartData || oldCartData.length === 0) {
+        toast.error("No existing KOT details found");
+        return;
+      }
 
-    console.log("SAVE SPLIT BILL API PAYLOAD:", apiPayload);
-    
-  // Get unique KOT IDs
-const kotIds = [
-  ...new Set(
-    oldCartData
-      .map((order: any) => Number(order.kotId))
-      .filter((id: number) => id > 0)
-  ),
-];
+      setKotLoading(true);
 
-// Convert IDs to comma-separated string
-const multiKots = kotIds.join(",");
+      const branch = localStorage.getItem("branch") || "";
+      const outlet = Number(localStorage.getItem("activeOltCode") || 0);
 
-// true if multiple KOTs, false if only one
-const isMultiKOT = kotIds.length > 1;
+      const payload = oldCartData.map((order: any) => ({
+        kotId: Number(order.kotId || 0),
+        kotNo: String(order.kotNo || ""),
+        oltCode: Number(order.oltCode || outlet),
+        kotTblNo: String(order.kotTblNo || tableData.tableNumber || ""),
+        subTable: String(order.subTable || selectedSubTable || "A"),
+        posDate: order.posDate || new Date().toISOString(),
+        branch_code: order.branch_code || branch,
+      }));
 
-console.log("KOT IDs:", multiKots);
-console.log("Is Multi KOT:", isMultiKOT);
+      console.log("Split Bill Payload:", payload);
 
+      const response = await getKOTSplitBillDetails(payload);
 
-   const response = await saveSplitBillDetails(
-  apiPayload,
-  multiKots,
-  isMultiKOT
-);
+      console.log("Split Bill API Response:", response);
 
-    
-// PRINT ALL SPLIT BILLS
-const splitBills = response?.data || [];
+      if (!response?.success) {
+        toast.error(response?.message || "Failed to fetch split bill details");
+        return;
+      }
 
-if (!Array.isArray(splitBills) || splitBills.length === 0) {
-  throw new Error("No split bill details returned for printing");
-}
-  
-const printerIp = splitBills[0]?.printers?.[0]?.ipAddress || "";
+      const kotDetails = response?.data?.kotMasterAndDetails || [];
 
-if(printerSettings?.printingStatus === false){
+      if (kotDetails.length === 0) {
+        toast.error("No items available for split bill");
+        return;
+      }
 
-const printResult = await printSplitBill(
-  splitBills,
-  _companyInfo,
-  printerIp
-);
-
-console.log("SPLIT BILL PRINT RESULT:", printResult);
-
-if (!printResult.success) {
-  toast.error(printResult.message || "Split bill printing failed");
-} else {
-  toast.success("All split bills printed successfully!");
-}}
-
-    toast.success("Split Bills Saved Successfully");
- navigate("/NewOrder")
-    setOpenSplitBill(false);
-
-  } catch (error: any) {
-    console.error("Split Bill Save Error:", error);
-
-    toast.error(
-      error?.response?.data?.message ||
-      error?.message ||
-      "Failed to save split bills",
-    );
-  } finally {
-    setKotLoading(false);
-  }
-};
-const handleSplitBill = async () => {
-  try {
-    if (!oldCartData || oldCartData.length === 0) {
-      toast.error("No existing KOT details found");
-      return;
+      setSplitBillData(kotDetails);
+      setOpenSplitBill(true);
+    } catch (error: any) {
+      console.error("Split Bill API Error:", error);
+      toast.error("Failed to fetch split bill details");
+    } finally {
+      setKotLoading(false);
     }
-
-    setKotLoading(true);
-
-    const branch = localStorage.getItem("branch") || "";
-    const outlet = Number(localStorage.getItem("activeOltCode") || 0);
-
-    const payload = oldCartData.map((order: any) => ({
-      kotId: Number(order.kotId || 0),
-      kotNo: String(order.kotNo || ""),
-      oltCode: Number(order.oltCode || outlet),
-      kotTblNo: String(order.kotTblNo || tableData.tableNumber || ""),
-      subTable: String(order.subTable || selectedSubTable || "A"),
-      posDate: order.posDate || new Date().toISOString(),
-      branch_code: order.branch_code || branch,
-    }));
-
-    console.log("Split Bill Payload:", payload);
-
-    const response = await getKOTSplitBillDetails(payload);
-
-    console.log("Split Bill API Response:", response);
-
-    if (!response?.success) {
-      toast.error(response?.message || "Failed to fetch split bill details");
-      return;
-    }
-
-    const kotDetails = response?.data?.kotMasterAndDetails || [];
-
-    if (kotDetails.length === 0) {
-      toast.error("No items available for split bill");
-      return;
-    }
-
-    setSplitBillData(kotDetails);
-    setOpenSplitBill(true);
-
-  } catch (error: any) {
-    console.error("Split Bill API Error:", error);
-    toast.error("Failed to fetch split bill details");
-  } finally {
-    setKotLoading(false);
-  }
-};
+  };
   return (
     <div className="flex flex-col lg:flex-row h-[calc(100dvh-64px)] relative">
       {/* SIDEBAR */}
@@ -2285,7 +2314,7 @@ const handleSplitBill = async () => {
             oldCartData.length > 0 &&
             tableData.fastFood === undefined
           }
-         isBillButton={showBillButton}
+          isBillButton={showBillButton}
           onUpdateQty={updateQty}
           totalAmount={totalAmount}
           directbill={directbill}
@@ -2333,22 +2362,22 @@ const handleSplitBill = async () => {
         />
       </div>
       <SplitBillModal
-  isOpen={openSplitBill}
-  onClose={() => setOpenSplitBill(false)}
-  kotData={splitBillData}
-  tableNumber={tableData?.tableNumber}
-  subTable={selectedSubTable}
-  onConfirm={handleSplitBillConfirm}
-/>
+        isOpen={openSplitBill}
+        onClose={() => setOpenSplitBill(false)}
+        kotData={splitBillData}
+        tableNumber={tableData?.tableNumber}
+        subTable={selectedSubTable}
+        onConfirm={handleSplitBillConfirm}
+      />
 
       {/* MOBILE CART */}
       <MobileCartButton
-      onSplitBill={handleSplitBill}
-          canSplitBill={
-            tableData.status === "Occupied" &&
-            oldCartData.length > 0 &&
-            tableData.fastFood === undefined
-          }
+        onSplitBill={handleSplitBill}
+        canSplitBill={
+          tableData.status === "Occupied" &&
+          oldCartData.length > 0 &&
+          tableData.fastFood === undefined
+        }
         isBillButton={showBillButton}
         totalAmount={totalAmount}
         onUpdateQty={updateQty}
@@ -2432,17 +2461,17 @@ const handleSplitBill = async () => {
         onUnsettledClick={handleUnsettledSubTable}
         bills={subTables}
         onClose={() => navigate("/NewOrder")}
-       onSelectBill={async (sub) => {
-  setSelectedSubTable(sub);
+        onSelectBill={async (sub) => {
+          setSelectedSubTable(sub);
 
-  setHasNewCartItem(false);
-  setCart([]);
-  setPastItems([]);
+          setHasNewCartItem(false);
+          setCart([]);
+          setPastItems([]);
 
-  await fetchOldCart(sub);
+          await fetchOldCart(sub);
 
-  setOpenKOTModal(false);
-}}
+          setOpenKOTModal(false);
+        }}
         onNewBill={() => {
           const next = getNextSubTable(subTables); // generate next letter
           setSelectedSubTable(next);

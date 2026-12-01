@@ -43,7 +43,8 @@ const [kotType, setKotType] = useState("KOT");
 const [kotConfigs, setKotConfigs] = useState<any[]>([]);
 const [reqBill, setReqBill] = useState<number>(1);
 const [billConfigLoading, setBillConfigLoading] = useState(false);
-
+const [kotRequired, setKotRequired] = useState<number>(1);
+const [kotConfigLoading, setKotConfigLoading] = useState(false);
 const [printerLoading, setPrinterLoading] = useState(false);
 const fetchPrinterSettings = async () => {
   try {
@@ -136,10 +137,24 @@ const fetchBillConfiguration = async () => {
 };
 const fetchKotConfiguration = async () => {
   try {
-    const res = await getKotConfiguration(appData?.user?.branch_code);
+    const branchCode = appData?.user?.branch_code;
+
+    if (!branchCode) return;
+
+    const res = await getKotConfiguration(branchCode);
 
     if (res?.success) {
       setKotConfigs(res.data || []);
+
+      // Load selected outlet configuration
+      const config = res.data?.find(
+        (x: any) => x.oltCode === selectedOutlet
+      );
+
+      if (config) {
+        setKotType(config.kotType);
+        setKotRequired(config.kotRequired ?? 1);
+      }
     }
   } catch (err) {
     console.error(err);
@@ -792,15 +807,32 @@ const handleBillGenerationSave = async () => {
 };
 const handleKotConfigurationSave = async () => {
   try {
-    const res = await saveKotConfiguration({
+    if (!selectedOutlet) {
+      toast.error("Please select an outlet");
+      return;
+    }
+
+    if (kotRequired < 0) {
+      toast.error("KOT Required cannot be negative");
+      return;
+    }
+
+    setKotConfigLoading(true);
+
+    const payload = {
       oltCode: selectedOutlet,
       branchCode: appData?.user?.branch_code,
-      kotType,
-    });
+      kotType: kotType,
+      kotRequired: Number(kotRequired),
+    };
+
+    const res = await saveKotConfiguration(payload);
 
     if (res?.success) {
-      toast.success("KOT Configuration Saved ✅");
-      fetchKotConfiguration();
+      toast.success("KOT Configuration Saved Successfully ✅");
+      await fetchKotConfiguration();
+    } else {
+      toast.error(res?.message || "Failed to save KOT Configuration");
     }
   } catch (err: any) {
     toast.error(
@@ -808,6 +840,8 @@ const handleKotConfigurationSave = async () => {
       err?.message ||
       "Failed to save KOT Configuration"
     );
+  } finally {
+    setKotConfigLoading(false);
   }
 };
   return (
@@ -963,6 +997,7 @@ const handleKotConfigurationSave = async () => {
 </button>
   </div>
 </div>
+
 <div className="bg-white rounded-2xl shadow-md overflow-hidden border border-gray-200">
   <div className="bg-gray-100 px-4 py-3 border-b border-gray-200">
     <h2 className="font-semibold text-gray-800 text-base">
@@ -971,68 +1006,99 @@ const handleKotConfigurationSave = async () => {
   </div>
 
   <div className="p-4 space-y-4 min-h-[220px]">
+
+    {/* OUTLET */}
     <div>
       <label className="block text-sm font-medium text-gray-700 mb-1">
         Outlet
       </label>
 
-   <select
-  value={selectedOutlet}
-  onChange={(e) => {
-    const oltCode = Number(e.target.value);
+      <select
+        value={selectedOutlet}
+        onChange={(e) => {
+          const oltCode = Number(e.target.value);
 
-    setSelectedOutlet(oltCode);
+          setSelectedOutlet(oltCode);
 
-    const config = kotConfigs.find(
-      (x) => x.oltCode === oltCode
-    );
+          const config = kotConfigs.find(
+            (x) => x.oltCode === oltCode
+          );
 
-   if (config) {
-  setKotType(config.kotType);
-} else {
-  setKotType("KOT");
-}
-  }}
-  className="w-full border border-gray-300 rounded px-2 py-1"
->
-  <option value={0}>Select Outlet</option>
+          if (config) {
+            setKotType(config.kotType);
+            setKotRequired(config.kotRequired ?? 1);
+          } else {
+            setKotType("KOT");
+            setKotRequired(1);
+          }
+        }}
+        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+      >
+        <option value={0}>Select Outlet</option>
 
-  {outlets.map((outlet) => (
-    <option key={outlet.oltCode} value={outlet.oltCode}>
-      {outlet.oltName}
-    </option>
-  ))}
-</select>
+        {outlets.map((outlet) => (
+          <option key={outlet.oltCode} value={outlet.oltCode}>
+            {outlet.oltName}
+          </option>
+        ))}
+      </select>
     </div>
-<div className="flex gap-4">
-  <label className="flex items-center gap-2">
-    <input
-      type="radio"
-      name="kotType"
-      checked={kotType === "KOT"}
-      onChange={() => setKotType("KOT")}
-    />
-    KOT
-  </label>
 
-  <label className="flex items-center gap-2">
-    <input
-      type="radio"
-      name="kotType"
-      checked={kotType === "BILL"}
-      onChange={() => setKotType("BILL")}
-    />
-    BILL
-  </label>
-</div>
+    {/* KOT TYPE */}
+    <div className="flex gap-4">
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="radio"
+          name="kotType"
+          checked={kotType === "KOT"}
+          onChange={() => setKotType("KOT")}
+        />
+        KOT
+      </label>
+
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="radio"
+          name="kotType"
+          checked={kotType === "BILL"}
+          onChange={() => setKotType("BILL")}
+        />
+        BILL
+      </label>
+    </div>
+
+    {/* KOT REQUIRED */}
+    <div>
+      <label className="block text-sm font-medium text-gray-700 mb-1">
+        KOT Required
+      </label>
+
+      <input
+        type="number"
+        min="0"
+        value={kotRequired}
+        onChange={(e) => {
+          setKotRequired(
+            e.target.value === "" ? 0 : Number(e.target.value)
+          );
+        }}
+        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400"
+        placeholder="Enter KOT Required"
+      />
+    </div>
+
+    {/* SAVE */}
     <button
       onClick={handleKotConfigurationSave}
-      className="w-full bg-blue-500 hover:bg-blue-600 text-white py-2 rounded"
+      disabled={kotConfigLoading}
+      className="w-full bg-blue-500 hover:bg-blue-600 disabled:opacity-50 text-white py-2.5 rounded-lg font-medium"
     >
-      Save
+      {kotConfigLoading ? "Saving..." : "Save"}
     </button>
+
   </div>
 </div>
+
 <div className="bg-white rounded-2xl shadow-md overflow-hidden border border-gray-200">
   <div className="bg-gray-100 px-4 py-3 border-b border-gray-200">
     <h2 className="font-semibold text-gray-800 text-base">

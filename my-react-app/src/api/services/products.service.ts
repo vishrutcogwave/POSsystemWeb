@@ -4513,6 +4513,7 @@ export const saveKotConfiguration = async (payload: {
   oltCode: number;
   branchCode: string;
   kotType: string;
+  kotRequired: number;
 }) => {
   try {
     const token = localStorage.getItem("token");
@@ -4538,7 +4539,6 @@ export const saveKotConfiguration = async (payload: {
     throw error;
   }
 };
-
 export const getKotConfiguration = async (branchCode: string) => {
   try {
     const token = localStorage.getItem("token");
