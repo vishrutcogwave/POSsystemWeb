@@ -279,7 +279,6 @@ const res = await deleteOpenStocksDetails(
   }, [data, search]);
 
   const handleSave = async () => {
-   debugger
     if (!branchCode) {
       toast.error("Branch code is missing");
       return;
